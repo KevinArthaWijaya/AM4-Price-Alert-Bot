@@ -135,9 +135,31 @@ tg_langs: dict[str, str] = load_json(TG_LANG_FILE)
 CHECK_TIMES = [dt.time(hour=h, minute=m, second=30, tzinfo=dt.timezone.utc)
                for h in range(24) for m in (1, 31)]
 
+CHANNEL_FREE_COMMANDS = {"setchannel", "unsetchannel"}   # admin tetap bisa memindah channel
+
+
+class GuardedTree(app_commands.CommandTree):
+    """Kalau server sudah /setchannel, command hanya bisa dipakai di channel alert itu."""
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.guild_id is None or interaction.type == discord.InteractionType.autocomplete:
+            return True
+        if interaction.command and interaction.command.name in CHANNEL_FREE_COMMANDS:
+            return True
+        ch_id = settings["guilds"].get(str(interaction.guild_id), {}).get("channel_id")
+        if not ch_id:
+            return True
+        here = {interaction.channel_id, getattr(interaction.channel, "parent_id", None)}
+        if ch_id in here:
+            return True
+        await interaction.response.send_message(
+            t(guild_lang(interaction.guild_id), "d_only_in", ch=ch_id), ephemeral=True)
+        return False
+
+
 intents = discord.Intents.default()
 client = discord.Client(intents=intents)
-tree = app_commands.CommandTree(client)
+tree = GuardedTree(client)
 
 am4 = AM4Client(
     email=os.getenv("AM4_EMAIL") or None,
@@ -305,15 +327,16 @@ class BotTranslator(app_commands.Translator):
 
 @tree.command(name="harga", description="Tampilkan harga fuel dan CO2 AM4 saat ini")
 async def harga(interaction: discord.Interaction) -> None:
-    await interaction.response.defer(thinking=True)
+    await interaction.response.defer(thinking=True, ephemeral=True)
     lang = guild_lang(interaction.guild_id)
     try:
         prices = await cached_prices()
     except Exception as exc:  # noqa: BLE001
-        await interaction.followup.send(t(lang, "fetch_failed", err=exc))
+        await interaction.followup.send(t(lang, "fetch_failed", err=exc), ephemeral=True)
         return
     await interaction.followup.send(
-        embed=price_embed(prices, "current_title", discord.Color.blurple(), interaction.guild_id))
+        embed=price_embed(prices, "current_title", discord.Color.blurple(), interaction.guild_id),
+        ephemeral=True)
 
 
 @tree.command(name="setbatas", description="Atur batas harga alert untuk server ini")
@@ -327,7 +350,8 @@ async def setbatas(interaction: discord.Interaction,
     guild_cfg(interaction.guild_id)[f"{jenis.value}_threshold"] = nilai
     save_settings()
     lang = guild_lang(interaction.guild_id)
-    await interaction.response.send_message(t(lang, "d_limit_set", kind=jenis.name, value=nilai))
+    await interaction.response.send_message(t(lang, "d_limit_set", kind=jenis.name, value=nilai),
+                                            ephemeral=True)
 
 
 @tree.command(name="setchannel", description="Kirim alert harga ke channel ini")
@@ -337,7 +361,8 @@ async def setchannel(interaction: discord.Interaction) -> None:
     guild_cfg(interaction.guild_id)["channel_id"] = interaction.channel_id
     save_settings()
     lang = guild_lang(interaction.guild_id)
-    await interaction.response.send_message(t(lang, "d_channel_set", ch=interaction.channel_id))
+    await interaction.response.send_message(t(lang, "d_channel_set", ch=interaction.channel_id),
+                                            ephemeral=True)
 
 
 @tree.command(name="unsetchannel", description="Matikan alert harga di server ini")
@@ -348,7 +373,7 @@ async def unsetchannel(interaction: discord.Interaction) -> None:
     save_settings()
     lang = guild_lang(interaction.guild_id)
     msg = t(lang, "d_channel_unset", ch=channel_id) if channel_id else t(lang, "d_channel_none")
-    await interaction.response.send_message(msg)
+    await interaction.response.send_message(msg, ephemeral=True)
 
 
 @tree.command(name="setrole", description="Role yang di-mention saat harga murah (kosongkan untuk mematikan)")
@@ -364,7 +389,8 @@ async def setrole(interaction: discord.Interaction, role: discord.Role | None = 
     save_settings()
     lang = guild_lang(interaction.guild_id)
     msg = t(lang, "d_role_set", role=role.mention) if role else t(lang, "d_role_off")
-    await interaction.response.send_message(msg, allowed_mentions=discord.AllowedMentions.none())
+    await interaction.response.send_message(msg, allowed_mentions=discord.AllowedMentions.none(),
+                                            ephemeral=True)
 
 
 @tree.command(name="bahasa", description="Ubah bahasa bot di server ini")
@@ -376,7 +402,7 @@ async def setrole(interaction: discord.Interaction, role: discord.Role | None = 
 async def bahasa(interaction: discord.Interaction, bahasa: app_commands.Choice[str]) -> None:
     guild_cfg(interaction.guild_id)["lang"] = bahasa.value
     save_settings()
-    await interaction.response.send_message(t(bahasa.value, "lang_set"))
+    await interaction.response.send_message(t(bahasa.value, "lang_set"), ephemeral=True)
 
 
 @tree.command(name="status", description="Lihat pengaturan server ini dan pengecekan terakhir")
@@ -394,7 +420,7 @@ async def status(interaction: discord.Interaction) -> None:
           role=f"<@&{cfg['role_id']}>" if cfg.get("role_id") else t(lang, "d_no_role"),
           language=LANG_NAMES[lang], fuel=fuel_lim, co2=co2_lim, last=last,
           next=f"<t:{int(nxt.timestamp())}:R>" if nxt else "-"),
-        allowed_mentions=discord.AllowedMentions.none(),
+        allowed_mentions=discord.AllowedMentions.none(), ephemeral=True,
     )
 
 
@@ -406,7 +432,7 @@ async def ping(interaction: discord.Interaction) -> None:
     await interaction.response.send_message(html_to_md(t(
         lang, "ping", ms=round(client.latency * 1000), uptime=uptime_text(lang),
         last=last,
-        next=f"<t:{int(nxt.timestamp())}:R>" if nxt else "-")))
+        next=f"<t:{int(nxt.timestamp())}:R>" if nxt else "-")), ephemeral=True)
 
 
 # ---------- Command Telegram ----------

@@ -85,6 +85,8 @@ S: dict[str, dict[str, str]] = {
     },
     "d_no_channel": {"id": "belum diatur (pakai /setchannel)", "en": "not set (use /setchannel)"},
     "d_no_role": {"id": "tidak ada", "en": "none"},
+    "d_only_in": {"id": "🚫 Bot ini hanya bisa dipakai di <#{ch}>.",
+                  "en": "🚫 This bot can only be used in <#{ch}>."},
 
     # ---- Telegram ----
     "t_help": {
