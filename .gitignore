@@ -1,5 +1,7 @@
 .env
 settings.json
+telegram_subscribers.json
 browser-profile/
 .venv/
 __pycache__/
+telegram_lang.json
